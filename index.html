@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Shinobi Vision — Nhận Diện Nhẫn Thuật Naruto AR</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <!-- Video ẩn dùng làm nguồn đầu vào cho MediaPipe -->
+  <video id="webcam" autoplay playsinline muted></video>
+
+  <!-- Canvas hiển thị toàn màn hình -->
+  <canvas id="mainCanvas"></canvas>
+
+  <!-- ==================== MÀN HÌNH CHỜ / KHỞI ĐỘNG ==================== -->
+  <div id="startOverlay" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md transition-opacity duration-500">
+    <div class="hud-glass rounded-3xl max-w-lg w-full p-6 sm:p-8 text-center relative overflow-hidden">
+      <div class="absolute -top-20 -right-20 w-48 h-48 bg-sky-500/20 rounded-full blur-3xl pointer-events-none"></div>
+      <div class="absolute -bottom-20 -left-20 w-48 h-48 bg-red-600/20 rounded-full blur-3xl pointer-events-none"></div>
+
+      <!-- Biểu tượng Sharingan SVG -->
+      <div class="mx-auto w-20 h-20 mb-4 rounded-full flex items-center justify-center bg-red-950/60 border border-red-500/40 shadow-lg shadow-red-900/40 animate-pulse-slow">
+        <svg viewBox="0 0 100 100" class="w-14 h-14">
+          <circle cx="50" cy="50" r="44" fill="#b91c1c" stroke="#111" stroke-width="5" />
+          <circle cx="50" cy="50" r="10" fill="#111" />
+          <g fill="#111">
+            <path d="M50,6 C68,20 72,38 56,48 C62,36 58,24 50,14 Z" />
+            <path d="M50,6 C68,20 72,38 56,48 C62,36 58,24 50,14 Z" transform="rotate(120 50 50)" />
+            <path d="M50,6 C68,20 72,38 56,48 C62,36 58,24 50,14 Z" transform="rotate(240 50 50)" />
+          </g>
+        </svg>
+      </div>
+
+      <p class="text-xs font-bold tracking-[0.25em] uppercase text-sky-400 mb-1">MediaPipe Tasks Vision AR</p>
+      <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-white mb-2">SHINOBI VISION</h1>
+      <p class="text-sm text-slate-300 mb-6 leading-relaxed">
+        Nhận diện cử chỉ tay &amp; biểu cảm khuôn mặt thời gian thực để kích hoạt <span class="text-sky-300 font-semibold">10 Nhẫn Thuật Naruto</span> ngay trên trình duyệt.
+      </p>
+
+      <!-- Thanh tiến trình tải model -->
+      <div id="loadingBox" class="mb-6 text-left">
+        <div class="flex items-center justify-between text-xs text-slate-300 mb-1.5">
+          <span id="loadingText">Đang sẵn sàng khởi tạo mô hình AI...</span>
+          <span id="loadingPercent" class="font-mono font-bold text-sky-400">0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+          <div id="loadingBar" class="h-full w-0 bg-gradient-to-r from-sky-500 via-cyan-400 to-red-500 transition-all duration-300 rounded-full"></div>
+        </div>
+        <div id="delegateBadge" class="mt-2 text-[11px] text-slate-400 flex items-center gap-1.5">
+          <span class="inline-block w-2 h-2 rounded-full bg-slate-500" id="delegateDot"></span>
+          <span id="delegateText">Đang chờ cấp quyền Webcam...</span>
+        </div>
+      </div>
+
+      <!-- Thông báo lỗi (nếu có) -->
+      <div id="errorBox" class="hidden mb-5 p-3.5 rounded-2xl bg-red-950/70 border border-red-500/50 text-red-200 text-xs text-left leading-relaxed"></div>
+
+      <!-- Nút bắt đầu -->
+      <button id="btnStart" class="w-full py-3.5 px-6 rounded-2xl font-bold text-sm sm:text-base text-white bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 active:scale-[0.98] transition-all shadow-lg shadow-sky-500/30 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
+        Bắt Đầu &amp; Bật Webcam
+      </button>
+
+      <p class="mt-4 text-[11px] text-slate-400">
+        Mọi xử lý AI chạy trực tiếp trên thiết bị của bạn (không gửi video ra máy chủ).
+      </p>
+    </div>
+  </div>
+
+  <!-- ==================== HUD CHÍNH KHI ĐANG CHẠY ==================== -->
+  <div id="hudLayer" class="hidden fixed inset-0 z-20 pointer-events-none p-3 sm:p-5 flex flex-col justify-between">
+    <!-- Hàng trên: Trạng thái Nhẫn Thuật + FPS -->
+    <div class="flex items-start justify-between gap-3">
+      <!-- Thẻ hiển thị chiêu thức đang kích hoạt -->
+      <div id="jutsuStatusCard" class="hud-glass rounded-2xl px-4 py-3 max-w-xs sm:max-w-sm transition-all duration-300 pointer-events-auto">
+        <div class="flex items-center gap-2.5">
+          <span id="jutsuDot" class="w-2.5 h-2.5 rounded-full bg-slate-400 shrink-0"></span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span id="jutsuJp" class="text-[11px] font-bold tracking-wider text-slate-400">待機中</span>
+              <span id="cloneCountBadge" class="hidden text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/30 font-semibold">x2 Phân Thân</span>
+            </div>
+            <h2 id="jutsuName" class="text-sm sm:text-base font-extrabold text-white truncate">Sẵn sàng kết ấn...</h2>
+          </div>
+        </div>
+        <!-- Thanh tụ chakra mắt cho Mangekyou Sharingan / Kamui -->
+        <div id="eyeChargeWrap" class="hidden mt-2.5">
+          <div class="flex justify-between text-[10px] text-red-300 font-semibold mb-1">
+            <span id="eyeChargeLabel">Tụ Chakra Mắt (Nhắm chặt 1.0s)</span>
+            <span id="eyeChargeText">0%</span>
+          </div>
+          <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="eyeChargeBar" class="h-full w-0 bg-gradient-to-r from-red-600 to-rose-400 transition-all duration-75"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Góc phải trên: FPS + Trạng thái Audio + Thông báo nhanh -->
+      <div class="flex flex-col items-end gap-2">
+        <div class="flex items-center gap-2">
+          <div id="bgmIndicator" class="hud-glass rounded-xl px-2.5 py-1.5 hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
+            <span id="bgmModeDot" class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+            <span id="bgmModeText">BGM: Idle</span>
+          </div>
+          <div class="hud-glass rounded-xl px-3 py-1.5 flex items-center gap-2 text-xs font-mono">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="fpsCounter" class="font-bold text-emerald-300">0 FPS</span>
+          </div>
+        </div>
+        <div id="toastMsg" class="hidden hud-glass rounded-xl px-3 py-1.5 text-xs text-sky-200 border-sky-400/40"></div>
+      </div>
+    </div>
+
+    <!-- Hàng dưới: Modal Tài Nguyên, Bảng hướng dẫn & Thanh điều khiển -->
+    <div class="flex flex-col items-end gap-2.5">
+      <!-- Modal nạp & tách nền Tài Nguyên Studio (VFX / BGM / SFX) -->
+      <div id="assetPanel" class="hidden hud-glass rounded-2xl p-4 w-full sm:w-[450px] max-h-[64vh] overflow-y-auto thin-scroll pointer-events-auto text-xs space-y-3">
+        <div class="flex items-center justify-between border-b border-white/10 pb-2">
+          <div>
+            <span class="font-bold text-sm text-white">Tài Nguyên Studio (VFX / BGM / SFX)</span>
+            <p class="text-[11px] text-slate-400 mt-0.5">Ưu tiên file trong <code>public/assets/</code>, tự fallback Canvas/WebAudio nếu thiếu.</p>
+          </div>
+          <button id="btnCloseAssets" class="text-slate-400 hover:text-white px-2 py-1 rounded-lg bg-white/5 cursor-pointer shrink-0">Đóng</button>
+        </div>
+
+        <!-- Khu vực VFX Video & Tinh chỉnh tách nền -->
+        <div class="p-3 rounded-xl bg-sky-500/10 border border-sky-400/25 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <label for="vfxAssetSelect" class="font-bold text-sky-300">Hiệu Ứng Video (VFX)</label>
+            <span id="vfxAssetStatus" class="text-[10px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 font-semibold">Canvas mặc định</span>
+          </div>
+
+          <select id="vfxAssetSelect" class="w-full bg-slate-900/90 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"></select>
+
+          <div class="flex items-center gap-3">
+            <canvas id="previewVfxCanvas" width="80" height="80" class="w-[80px] h-[80px] rounded-xl checker-bg border border-white/15 shrink-0"></canvas>
+            <div class="flex-1 space-y-2 min-w-0">
+              <div class="flex flex-wrap gap-1.5">
+                <label class="px-2.5 py-1.5 rounded-lg bg-sky-500/30 hover:bg-sky-500/45 text-sky-100 font-semibold cursor-pointer transition">
+                  Override Video (.mp4/.webm)
+                  <input id="inputVfxVideo" type="file" accept="video/mp4,video/webm,video/*" class="hidden" />
+                </label>
+                <button id="btnResetVfx" class="hidden px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer">Khôi phục</button>
+              </div>
+              <div class="flex items-center gap-2">
+                <label for="vfxKeyMode" class="text-[11px] text-slate-300 shrink-0">Kiểu tách:</label>
+                <select id="vfxKeyMode" class="flex-1 bg-slate-900/90 border border-white/15 rounded-lg px-2 py-1 text-[11px] text-white outline-none">
+                  <option value="luma">Tách Nền Đen (Luma + Glow)</option>
+                  <option value="chroma">Tách Nền Xanh Lá (Green Screen)</option>
+                  <option value="canvas">Tắt Video (Dùng Canvas)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <div>
+              <div class="flex justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Ngưỡng tách nền</span>
+                <span id="vfxThreshVal" class="font-mono text-sky-300">28</span>
+              </div>
+              <input id="vfxThreshold" type="range" min="5" max="150" value="28" class="w-full accent-sky-400 cursor-pointer" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Phóng to / Cắt khung</span>
+                <span id="vfxZoomVal" class="font-mono text-sky-300">1.35x</span>
+              </div>
+              <input id="vfxZoom" type="range" min="0.8" max="3.0" step="0.05" value="1.35" class="w-full accent-sky-400 cursor-pointer" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Khu vực Nhạc Nền (BGM) Override -->
+        <div class="p-3 rounded-xl bg-purple-500/10 border border-purple-400/25 space-y-2">
+          <div class="font-bold text-purple-300">Nhạc Nền (BGM — Crossfade Tự Động)</div>
+          <div id="bgmAssetList" class="space-y-1.5"></div>
+        </div>
+
+        <!-- Khu vực Âm Thanh Hiệu Ứng (SFX) Override -->
+        <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 space-y-2">
+          <div class="font-bold text-amber-300">Âm Thanh Nhẫn Thuật (SFX)</div>
+          <div id="sfxAssetList" class="space-y-1.5"></div>
+        </div>
+      </div>
+
+      <!-- Bảng hướng dẫn nhanh 10 chiêu thức -->
+      <div id="guidePanel" class="hidden hud-glass rounded-2xl p-4 w-full sm:w-96 max-h-[56vh] overflow-y-auto thin-scroll pointer-events-auto text-xs space-y-2.5">
+        <div class="flex items-center justify-between border-b border-white/10 pb-2">
+          <span class="font-bold text-sm text-white">Hướng Dẫn 10 Nhẫn Thuật</span>
+          <button id="btnCloseGuide" class="text-slate-400 hover:text-white px-2 py-0.5 rounded-lg bg-white/5 cursor-pointer">Đóng</button>
+        </div>
+        <div class="p-2.5 rounded-xl bg-purple-500/10 border border-purple-400/20">
+          <div class="font-bold text-purple-300">1. Dịch Chuyển Tức Thời (瞬間移動)</div>
+          <p class="text-slate-300 mt-0.5">Duỗi &amp; chụm ngón trỏ + ngón giữa (gập các ngón còn lại), đưa chạm gần vùng trán. Nên bấm <b>Chụp Nền</b> khi không có người để tàng hình sạch nhất.</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-sky-500/10 border border-sky-400/20">
+          <div class="font-bold text-sky-300">2. Rasengan — La Toàn Hoàn (螺旋丸)</div>
+          <p class="text-slate-300 mt-0.5">Xòe rộng cả 5 ngón <b>bàn tay phải</b>, lòng bàn tay hướng về camera. Đưa tay gần/xa để phóng to thu nhỏ cầu chakra.</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-400/25">
+          <div class="font-bold text-cyan-300">3. Phong Độn: Rasenshuriken (風遁・螺旋手裏剣)</div>
+          <p class="text-slate-300 mt-0.5">Đang tụ Rasengan bằng tay phải, hãy <b>giơ tay cao quá đầu</b> hoặc <b>đưa tay trái lại gần tay phải</b> để nén thành 4 cánh phi tiêu gió khổng lồ.</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/20">
+          <div class="font-bold text-amber-300">4. Ảnh Phân Thân (影分身の術)</div>
+          <p class="text-slate-300 mt-0.5">Cả 2 tay đều duỗi &amp; chụm ngón trỏ + giữa, bắt chéo vuông góc thành dấu cộng (+) trước ngực/mặt để tạo 2 hoặc 4 phân thân.</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-red-500/10 border border-red-400/20">
+          <div class="font-bold text-red-300">5. Mangekyou Sharingan — Itachi (万華鏡写輪眼)</div>
+          <p class="text-slate-300 mt-0.5">Nhắm chặt cả hai mắt liên tục <b>≥ 1.0 giây</b>, sau đó mở mắt ra để kích hoạt. Nhắm mắt lại sẽ tự động tắt.</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-orange-500/10 border border-orange-400/25">
+          <div class="font-bold text-orange-300">6. Hỏa Độn: Hào Hỏa Cầu (火遁・豪火球の術)</div>
+          <p class="text-slate-300 mt-0.5">Đưa một bàn tay khum hình chữ <b>C</b> đặt sát miệng/cằm đồng thời <b>mở miệng rộng</b> để phun quả cầu lửa khổng lồ theo hướng quay mặt.</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-blue-500/10 border border-blue-400/25">
+          <div class="font-bold text-blue-300">7. Lôi Độn: Chidori — Thiên Điểu (雷遁・千鳥)</div>
+          <p class="text-slate-300 mt-0.5">Dùng <b>tay trái nắm lấy cổ tay phải</b>, bàn tay phải khum nhẹ như móng vuốt hướng về phía trước để phóng tia sét xanh trắng rực rỡ.</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-rose-500/10 border border-rose-400/25">
+          <div class="font-bold text-rose-300">8. Kamui — Thần Uy (神威・Obito/Kakashi)</div>
+          <p class="text-slate-300 mt-0.5">Đưa tay <b>che một bên mắt</b> hoặc <b>nhắm mắt trái &amp; mở to mắt phải</b> để kích hoạt mắt Mangekyou của Obito và xoáy hút không gian. Giữ liên tục <b>≥ 3.0 giây</b> để hút toàn bộ cơ thể biến mất vào không gian Kamui.</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-violet-500/15 border border-violet-400/30">
+          <div class="font-bold text-violet-300">9. Susanoo — Tu Tá Năng Hồ (須佐能乎・Sasuke)</div>
+          <p class="text-slate-300 mt-0.5">Giơ <b>một bàn tay bất kỳ</b> tạo dấu <b>OK (👌)</b> (chụm đầu ngón cái + ngón trỏ thành vòng tròn, duỗi thẳng 3 ngón còn lại) để triệu hồi khung xương &amp; giáp chakra Susanoo màu tím bao quanh cơ thể.</p>
+        </div>
+        <div class="p-2.5 rounded-xl bg-indigo-500/15 border border-indigo-400/30">
+          <div class="font-bold text-indigo-300">10. Rinnegan &amp; Thần La Thiên Chinh (輪廻眼・神羅天征)</div>
+          <p class="text-slate-300 mt-0.5">Nháy mắt (chớp cả 2 mắt) <b>2 lần liên tiếp cách nhau dưới 2.0 giây</b> để bật/tắt Rinnegan. Khi đang bật Rinnegan, <b>đập 2 lòng bàn tay vào nhau</b> để tung <b>Thần La Thiên Chinh</b> (hiệu ứng Dolly Zoom &amp; rung chấn).</p>
+        </div>
+      </div>
+
+      <!-- Thanh điều khiển -->
+      <div class="w-full flex flex-wrap items-center justify-center sm:justify-between gap-2 pointer-events-auto">
+        <div class="hud-glass rounded-2xl p-1.5 flex flex-wrap items-center justify-center gap-1.5">
+          <button id="btnCaptureBg" class="px-3 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white transition cursor-pointer" title="Chụp lại phông nền sạch cho chiêu Tốc biến">
+            Chụp Nền
+          </button>
+
+          <!-- Điều khiển kênh BGM độc lập -->
+          <div class="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-purple-500/15 border border-purple-400/25">
+            <button id="btnBgm" class="text-xs font-semibold text-purple-200 hover:text-white cursor-pointer whitespace-nowrap">
+              BGM: BẬT
+            </button>
+            <input id="sliderBgmVol" type="range" min="0" max="1" step="0.05" value="0.45" title="Âm lượng Nhạc nền (BGM)" class="w-14 sm:w-16 accent-purple-400 cursor-pointer" />
+          </div>
+
+          <!-- Điều khiển kênh SFX độc lập -->
+          <div class="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-sky-500/15 border border-sky-400/25">
+            <button id="btnAudio" class="text-xs font-semibold text-sky-200 hover:text-white cursor-pointer whitespace-nowrap">
+              SFX: BẬT
+            </button>
+            <input id="sliderSfxVol" type="range" min="0" max="1" step="0.05" value="0.85" title="Âm lượng Hiệu ứng (SFX)" class="w-14 sm:w-16 accent-sky-400 cursor-pointer" />
+          </div>
+
+          <button id="btnCloneCount" class="px-3 py-2 rounded-xl text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/30 transition cursor-pointer">
+            Phân Thân: 2
+          </button>
+          <button id="btnClearClones" class="hidden px-3 py-2 rounded-xl text-xs font-semibold bg-red-500/25 hover:bg-red-500/40 text-red-200 border border-red-400/40 transition cursor-pointer">
+            Hủy Phân Thân
+          </button>
+          <button id="btnAssets" class="px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/35 transition cursor-pointer">
+            Tài Nguyên Studio
+          </button>
+          <button id="btnDebug" class="px-3 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer">
+            Debug: TẮT
+          </button>
+          <button id="btnGuide" class="px-3 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white transition cursor-pointer">
+            Hướng Dẫn
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
