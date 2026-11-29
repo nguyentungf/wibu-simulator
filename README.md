@@ -114,6 +114,19 @@ npm run preview
 
 ---
 
+## Deploy trên Render (Blueprint)
+
+Repository đã được cấu hình sẵn tệp [`render.yaml`](render.yaml) để triển khai dưới dạng **Static Site** trên [Render](https://render.com) qua HTTPS (bắt buộc để trình duyệt cấp quyền Webcam):
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/nguyentungf/wibu-simulator)
+
+Hoặc cài đặt thủ công trong Render Dashboard:
+1. Chọn **New +** → **Blueprint**.
+2. Kết nối repository `nguyentungf/wibu-simulator` (nhánh `main`).
+3. Render sẽ tự động đọc [`render.yaml`](render.yaml), chạy `npm ci && npm run build` và xuất bản thư mục `./dist`.
+
+---
+
 ## Tùy biến tài nguyên (VFX / BGM / SFX)
 
 Ứng dụng hoạt động ngay lập tức với đồ họa Canvas và âm thanh Web Audio tích hợp sẵn. Nếu muốn bổ sung hoặc thay thế bằng video/nhạc riêng, xem chi tiết quy cách đặt tên file tại:
